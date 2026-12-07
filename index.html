@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d6b6b">
+<title>Faaroa · Planning</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◗</span>
+      <span class="brand-name">Faaroa</span>
+      <span class="badge-demo">DÉMO</span>
+    </div>
+    <label class="role-pick">
+      <span class="sr">Voir en tant que</span>
+      <select id="role">
+        <option value="gerante">Gérante</option>
+        <option value="employe">Employé 1</option>
+      </select>
+    </label>
+  </header>
+
+  <main id="view" class="view" aria-live="polite"></main>
+
+  <nav class="tabbar" aria-label="Navigation principale">
+    <button class="tab" data-route="today"><span class="tab-ico">☀️</span><span>Aujourd’hui</span></button>
+    <button class="tab" data-route="week"><span class="tab-ico">🗓️</span><span>Semaine</span></button>
+    <button class="tab" data-route="demandes"><span class="tab-ico">📩</span><span>Demandes</span><span class="dot" id="dot-demande"></span></button>
+    <button class="tab" data-route="equipe"><span class="tab-ico">👥</span><span>Équipe</span></button>
+    <button class="tab" data-route="moi"><span class="tab-ico">👤</span><span>Mon planning</span></button>
+  </nav>
+
+  <div id="sheet-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

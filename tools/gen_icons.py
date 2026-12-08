@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Génère les icônes PWA de Faaroa sans dépendance externe (PNG pur Python).
 
-Dessin : carré arrondi sarcelle (#0d6b6b) + un « F » blanc.
+Dessin : carré arrondi bleu océan (#073d49) + une pirogue à voile turquoise.
 Anti-aliasing par supersampling x4.
 """
 import struct, zlib, math, os
 
-TEAL = (13, 107, 107)
-WHITE = (255, 255, 255)
+OCEAN = (7, 61, 73)
+GLYPH = (127, 227, 214)
 SS = 4  # supersampling
 
 
@@ -20,15 +20,29 @@ def rounded_rect_contains(x, y, w, h, r):
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
-def letter_f(x, y, scale=1.0, cx=0.5, cy=0.5):
-    """« F » défini en coordonnées unitaires, recentré et mis à l'échelle."""
-    # coordonnées locales dans une boîte 0..1
+def _tri(x, y, a, b, c):
+    def side(p, q, r):
+        return (p[0] - r[0]) * (q[1] - r[1]) - (q[0] - r[0]) * (p[1] - r[1])
+    d1, d2, d3 = side((x, y), a, b), side((x, y), b, c), side((x, y), c, a)
+    neg = d1 < 0 or d2 < 0 or d3 < 0
+    pos = d1 > 0 or d2 > 0 or d3 > 0
+    return not (neg and pos)
+
+
+def _box(x, y, x0, y0, x1, y1):
+    return x0 <= x <= x1 and y0 <= y <= y1
+
+
+def vaka(x, y, scale=1.0, cx=0.5, cy=0.5):
+    """Pirogue à voile (mât + grand-voile + foc + coque), en coordonnées unitaires."""
     lx = (x - cx) / scale + 0.5
     ly = (y - cy) / scale + 0.5
-    stem = 0.30 <= lx <= 0.41 and 0.22 <= ly <= 0.78
-    top = 0.30 <= lx <= 0.70 and 0.22 <= ly <= 0.34
-    mid = 0.30 <= lx <= 0.63 and 0.45 <= ly <= 0.57
-    return stem or top or mid
+    mast = _box(lx, ly, 0.465, 0.20, 0.505, 0.745)
+    main = _tri(lx, ly, (0.515, 0.225), (0.805, 0.705), (0.515, 0.705))
+    jib = _tri(lx, ly, (0.435, 0.345), (0.435, 0.705), (0.225, 0.705))
+    hull = _tri(lx, ly, (0.215, 0.765), (0.795, 0.765), (0.655, 0.845)) and ly >= 0.765
+    hull_b = _tri(lx, ly, (0.215, 0.765), (0.655, 0.845), (0.345, 0.845)) and ly >= 0.765
+    return mast or main or jib or hull or hull_b
 
 
 def render(size, maskable=False):
@@ -43,7 +57,7 @@ def render(size, maskable=False):
             x = (px + 0.5) / W
             in_bg = rounded_rect_contains(x, y, 1.0, 1.0, bg_r) if bg_r else True
             if in_bg:
-                c = WHITE if letter_f(x, y, scale) else TEAL
+                c = GLYPH if vaka(x, y, scale) else OCEAN
             else:
                 c = (0, 0, 0, 0)
             row.extend(c if len(c) == 4 else (c[0], c[1], c[2], 255))

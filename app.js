@@ -183,7 +183,7 @@ async function loadAll() {
   }));
 
   S.demandes = (dm.data || []).map((d) => ({
-    id: d.id, nom: d.client_nom || 'Client', typeNom: d.type_nom || 'Sortie',
+    id: d.id, nom: d.client_nom || 'Demande directe', typeNom: d.type_nom || 'Sortie',
     date: d.session_debut ? iso(new Date(d.session_debut)) : null,
     pax: d.pax || 1, montant: Number(d.montant_eur) || 0, statut: d.statut,
     age: d.cree_le ? ageLabel(new Date(d.cree_le)) : '',
@@ -261,6 +261,7 @@ el('logout').addEventListener('click', async () => { await sb.auth.signOut(); lo
 /* ------------------------------------------------------------------ */
 function sortieCard(s) {
   const t = typeOf(s); const b = boatOf(s); const manque = missing(s);
+  const pax = b.capacite ? `${s.pax}/${b.capacite}` : `${s.pax} pax`;
   return `
     <button class="sortie ${manque ? 'sortie--warn' : ''}" data-sortie="${s.id}">
       <span class="sortie-top">
@@ -270,13 +271,14 @@ function sortieCard(s) {
       <span class="sortie-meta">
         <span class="crew">${crewIds(s).map((id) => avatar(empOf(id))).join('')}</span>
         ${manque ? `<span class="crew-empty">${manque} équipier manquant</span>` : ''}
-        <span class="pax">${s.pax}/${b.capacite}</span>
+        <span class="pax">${pax}</span>
       </span>
     </button>`;
 }
 
 function dayCard(date) {
   const isToday = date === day(0);
+  const sansBateau = sortiesOf(date).filter((s) => !s.bateauId);
   return `
     <section class="day-card card">
       <header class="day-head">
@@ -290,6 +292,10 @@ function dayCard(date) {
           <div>${s ? sortieCard(s) : '<div class="sortie sortie--empty">Aucune sortie</div>'}</div>
         </div>`;
       }).join('')}
+      ${sansBateau.length ? `<div class="boat-row">
+          <div class="boat-name">Non affecté</div>
+          <div>${sansBateau.map(sortieCard).join('')}</div>
+        </div>` : ''}
     </section>`;
 }
 
@@ -422,7 +428,7 @@ function viewDemandes() {
       <article class="card demande ${d.statut !== 'nouvelle' ? 'demande--done' : ''}">
         <div class="demande-top"><span class="demande-name">${esc(d.nom)}</span><span class="demande-age">${esc(d.age)}</span></div>
         <div class="demande-line">${esc(d.typeNom)}${d.date ? ` · ${fmtShort(d.date)}` : ''}</div>
-        <div class="demande-meta"><span>${d.pax} personne${d.pax > 1 ? 's' : ''}</span><span class="demande-price">${eur.format(d.montant)}</span></div>
+        <div class="demande-meta"><span>${d.pax} personne${d.pax > 1 ? 's' : ''}</span>${d.montant ? `<span class="demande-price">${eur.format(d.montant)}</span>` : ''}</div>
         ${d.statut === 'nouvelle' ? `
           <div class="dispo ${ok ? '' : 'dispo--ko'}">
             ${ok ? `✓ ${esc(libres[0].nom)} libre · ${dispo.length} équipiers disponibles` : '✗ Pas assez de bateau ou d’équipage — à arbitrer'}
@@ -436,7 +442,7 @@ function viewDemandes() {
   };
   return `
     <h1 class="page-title">Demandes</h1>
-    <p class="page-sub">${nouvelles.length} en attente · venues du site (Billetweb)</p>
+    <p class="page-sub">${nouvelles.length} en attente · site et agenda</p>
     ${nouvelles.map(card).join('') || '<div class="card" style="padding:18px">Aucune demande en attente.</div>'}
     ${traitees.length ? `<p class="section-label">Traitées</p>${traitees.map(card).join('')}` : ''}`;
 }

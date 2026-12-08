@@ -1,8 +1,9 @@
--- Faaroa — jeu de démonstration (08/12/2026)
--- À exécuter UNE fois dans le SQL Editor, après schema.sql.
--- Tout est marqué 'DEMO' : nettoyage en 3 requêtes à la fin du fichier.
+-- Faaroa — jeu de démonstration v2 (08/12/2026)
+-- Corrigé : les congés sont insérés AVANT les équipages, et l'attribution
+-- tient compte des congés validés (sinon le trigger de validation bloque).
+-- Tout est marqué 'DEMO' : nettoyage en bas de fichier.
 
--- 1) Sorties sur 2 semaines (semaine courante + suivante)
+-- 1) Sorties sur 2 semaines
 with base as (
   select date_trunc('week', current_date)::date as lundi
 ), plan(jour, bat, typ, pax) as (
@@ -45,20 +46,8 @@ join public.types_sortie t on t.nom = c.typ
 join public.bateaux ba on ba.nom = c.bat
 where not exists (select 1 from public.sorties z where z.note = 'DEMO');
 
--- 2) Équipages : 2 personnes par sortie, une sortie sur sept laissée incomplète
-with s as (
-  select id, (row_number() over (order by debut)) - 1 as i
-  from public.sorties where note = 'DEMO'
-), e as (
-  select id, (row_number() over (order by nom)) - 1 as k from public.employes
-)
-insert into public.affectations (sortie_id, employe_id, role)
-select s.id, e.id, coalesce((select roles[1] from public.employes x where x.id = e.id), 'equipier')
-from s join e on e.k in ((s.i * 2) % 6, (s.i * 2 + 1) % 6)
-where s.i % 7 <> 6
-  and not exists (select 1 from public.affectations a where a.sortie_id = s.id);
-
--- 3) Congés : un validé (Employé 5, mercredi→vendredi), un en attente (Employé 6, lundi→mardi suivants)
+-- 2) Congés (avant les équipages)
+--    Employé 5 : mercredi → vendredi, validé
 insert into public.conges (employe_id, debut, fin, type, statut)
 select e.id,
        ((b.lundi + 2)::timestamp) at time zone 'Pacific/Tahiti',
@@ -68,6 +57,7 @@ from public.employes e cross join (select date_trunc('week', current_date)::date
 where e.nom = 'Employé 5'
   and not exists (select 1 from public.conges c where c.employe_id = e.id);
 
+--    Employé 6 : lundi → mardi de la semaine suivante, en attente
 insert into public.conges (employe_id, debut, fin, type, statut)
 select e.id,
        ((b.lundi + 7)::timestamp) at time zone 'Pacific/Tahiti',
@@ -75,9 +65,34 @@ select e.id,
        'conge', 'demande'
 from public.employes e cross join (select date_trunc('week', current_date)::date as lundi) b
 where e.nom = 'Employé 6'
-  and not exists (select 1 from public.conges c where c.employe_id = e.id);
+  and not exists (select 1 from public.conges c where c.employe_id = e.id and c.statut = 'demande');
 
--- 4) Demandes en attente (faux clients, marqués DEMO-)
+-- 3) Équipages : 2 personnes par sortie, par rang dans la journée
+--    (paires 1-2, 3-4, 5-6 → aucun doublon le même jour)
+--    Une sortie sur sept reste vide, et les congés validés sont exclus.
+with s as (
+  select id, debut,
+         (row_number() over (partition by (debut at time zone 'Pacific/Tahiti')::date order by debut)) - 1 as j,
+         (row_number() over (order by debut)) - 1 as i
+  from public.sorties where note = 'DEMO'
+), e as (
+  select id, roles, (row_number() over (order by nom)) - 1 as k from public.employes
+)
+insert into public.affectations (sortie_id, employe_id, role)
+select s.id, e.id, coalesce(e.roles[1], 'equipier')
+from s
+join e on e.k in (s.j * 2, s.j * 2 + 1)
+where s.i % 7 <> 6
+  and not exists (
+    select 1 from public.conges c
+    where c.employe_id = e.id and c.statut = 'valide'
+      and (s.debut at time zone 'Pacific/Tahiti')::date
+          between (c.debut at time zone 'Pacific/Tahiti')::date
+              and (c.fin   at time zone 'Pacific/Tahiti')::date
+  )
+  and not exists (select 1 from public.affectations a where a.sortie_id = s.id);
+
+-- 4) Demandes en attente (faux clients)
 insert into public.demandes (billetweb_order_id, session_debut, type_nom, pax, montant_eur, client_nom, statut)
 select 'DEMO-1', ((b.lundi + 8)::timestamp + time '08:30') at time zone 'Pacific/Tahiti',
        'Raiatea · journée complète', 2, 202.58, 'Maeva T.', 'nouvelle'
@@ -97,8 +112,8 @@ from (select date_trunc('week', current_date)::date as lundi) b
 where not exists (select 1 from public.demandes where billetweb_order_id = 'DEMO-3');
 
 -- ---------------------------------------------------------------------
--- Nettoyage (à lancer quand la démo est finie)
+-- Nettoyage
 -- delete from public.demandes where billetweb_order_id like 'DEMO-%';
 -- delete from public.conges where employe_id in (select id from public.employes where nom in ('Employé 5','Employé 6'));
--- delete from public.sorties where note = 'DEMO';   -- supprime aussi les affectations (cascade)
+-- delete from public.sorties where note = 'DEMO';
 -- ---------------------------------------------------------------------

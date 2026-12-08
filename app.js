@@ -12,7 +12,7 @@ const sb = window.supabase.createClient(cfg.url, cfg.key);
 let S = {
   session: null, profil: null,
   route: 'today', role: 'gerante', moi: null,
-  weekOffset: 0,
+  mode: 'week', weekOffset: 0, monthOffset: 0,
   bateaux: [], employes: [], types: [], sorties: [], conges: [], demandes: [],
   currentSheetSortie: null,
 };
@@ -26,7 +26,27 @@ const parse = (s) => new Date(`${s}T00:00:00`);
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const today = new Date(); today.setHours(0, 0, 0, 0);
 const monday = addDays(today, -((today.getDay() + 6) % 7));
-const day = (n) => iso(addDays(monday, n));
+const day = (n) => iso(addDays(today, n));
+const isTodayDate = (date) => date === iso(today);
+
+/* Mois : grille lundi → dimanche, semaines entières, mois adjacents grisés. */
+const monthStart = (off) => { const d = new Date(today); d.setDate(1); d.setMonth(d.getMonth() + off); return d; };
+const monthDays = (off) => {
+  const first = monthStart(off); const out = [];
+  for (let d = new Date(first); d.getMonth() === first.getMonth(); d = addDays(d, 1)) out.push(iso(d));
+  return out;
+};
+const monthCells = (off) => {
+  const first = monthStart(off);
+  const start = addDays(first, -((first.getDay() + 6) % 7));
+  const cells = Array.from({ length: 42 }, (_, i) => {
+    const d = addDays(start, i);
+    return { date: iso(d), inMonth: d.getMonth() === first.getMonth() };
+  });
+  while (cells.length > 35 && cells.slice(-7).every((c) => !c.inMonth)) cells.length -= 7;
+  return cells;
+};
+const monthLabel = (off) => monthStart(off).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
 const fmtLong = (s) => parse(s).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 const fmtShort = (s) => parse(s).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -35,10 +55,13 @@ const fmtNum = (s) => parse(s).getDate();
 const fmtTime = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
 const eur = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const leaveType = (t) => ({ conge: 'Congé', maladie: 'Maladie', sans_solde: 'Sans solde' }[t] || t);
+const leaveStatut = (s) => ({ demande: 'en attente', valide: 'validé', refuse: 'refusé' }[s] || s);
 
 const el = (id) => document.getElementById(id);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (_) {} };
+S.mode = lsGet('faaroa.mode') === 'month' ? 'month' : 'week';
 const get = (arr, id) => arr.find((x) => x.id === id);
 const typeOf = (s) => get(S.types, s.typeId) || { nom: 'Sortie', court: 'Sortie' };
 const boatOf = (s) => get(S.bateaux, s.bateauId) || { nom: '—', capacite: 0 };
@@ -293,17 +316,94 @@ function weekDays() {
   return Array.from({ length: 7 }, (_, i) => iso(addDays(start, i)));
 }
 
-function viewWeek() {
+/* Bascule Semaine / Mois (mémorisée). */
+function segSwitch() {
+  return `<div class="seg" role="group" aria-label="Période affichée">
+    <button class="seg-btn ${S.mode === 'week' ? 'is-on' : ''}" data-mode="week" aria-pressed="${S.mode === 'week'}">Semaine</button>
+    <button class="seg-btn ${S.mode === 'month' ? 'is-on' : ''}" data-mode="month" aria-pressed="${S.mode === 'month'}">Mois</button>
+  </div>`;
+}
+
+function periodNav(label) {
+  const step = S.mode === 'week' ? 'data-week' : 'data-month';
+  return `<div class="period-nav">
+    <button class="nav-btn" ${step}="-1" aria-label="Période précédente">‹</button>
+    <span class="period-label">${label}</span>
+    <button class="nav-btn" ${step}="1" aria-label="Période suivante">›</button>
+  </div>`;
+}
+
+function weekLabel() {
   const days = weekDays();
-  const label = `${parse(days[0]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} – ${parse(days[6]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`;
+  const a = parse(days[0]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  const b = parse(days[6]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  return `${a} – ${b}`;
+}
+
+/* ---------- grille du mois ---------- */
+const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+
+function monthHead() {
+  return `<div class="month-grid">${WEEKDAYS.map((d) => `<span class="mwd">${d}</span>`).join('')}`;
+}
+
+function cellShell(date, inMonth, extra = '') {
+  const cls = ['mcell', inMonth ? '' : 'is-out', isTodayDate(date) ? 'is-today' : '', extra].filter(Boolean).join(' ');
+  return { cls, attr: `class="${cls}" data-day="${date}"` };
+}
+
+/* Gérante : 3 traits = les 3 bateaux, teal = sortie, corail = équipage incomplet. */
+function monthCellGerante(date, inMonth) {
+  const list = sortiesOf(date);
+  const pax = list.reduce((n, s) => n + s.pax, 0);
+  const warn = list.some((s) => missing(s));
+  const pips = S.bateaux.map((b) => {
+    const s = sortieOf(date, b.id);
+    return `<i class="pip ${s ? (missing(s) ? 'is-warn' : 'is-on') : ''}"></i>`;
+  }).join('');
+  const { attr } = cellShell(date, inMonth, warn ? 'is-warn' : list.length ? 'has-sortie' : 'is-empty');
+  return `<button ${attr} aria-label="${fmtLong(date)}">
+    <span class="mnum">${parse(date).getDate()}</span>
+    <span class="mpips">${pips}</span>
+    ${pax ? `<span class="mpax">${pax}</span>` : ''}
+  </button>`;
+}
+
+function monthSummary() {
+  const days = monthDays(S.monthOffset);
+  const list = S.sorties.filter((s) => s.statut !== 'annulee' && days.includes(dateOf(s)));
+  const pax = list.reduce((n, s) => n + s.pax, 0);
+  const vides = days.filter((d) => !sortiesOf(d).length).length;
+  return `${list.length} sortie${list.length > 1 ? 's' : ''} · ${pax} passagers · ${vides} jour${vides > 1 ? 's' : ''} sans sortie`;
+}
+
+function monthGridGerante() {
+  const cells = monthCells(S.monthOffset);
   return `
-    <h1 class="page-title">Semaine</h1>
-    <p class="page-sub" style="display:flex;align-items:center;gap:10px">
-      <button class="btn" style="padding:6px 10px;min-height:36px" data-week="-1">‹</button>
-      <span style="flex:1;text-align:center">${label}</span>
-      <button class="btn" style="padding:6px 10px;min-height:36px" data-week="1">›</button>
-    </p>
-    <div class="days-grid">${days.map(dayCard).join('')}</div>`;
+    <section class="month-card card">
+      <p class="month-sum">${monthSummary()}</p>
+      ${monthHead()}${cells.map((c) => monthCellGerante(c.date, c.inMonth)).join('')}</div>
+      <div class="legend">
+        <span><i class="pip is-on"></i>sortie</span>
+        <span><i class="pip"></i>libre</span>
+        <span><i class="pip is-warn"></i>à compléter</span>
+        <span class="legend-pax">chiffre = passagers</span>
+      </div>
+    </section>`;
+}
+
+function viewWeek() {
+  const isMonth = S.mode === 'month';
+  const days = weekDays();
+  const label = isMonth
+    ? monthLabel(S.monthOffset)
+    : weekLabel();
+  return `
+    <div class="page-head"><h1 class="page-title">Planning</h1>${segSwitch()}</div>
+    ${periodNav(label)}
+    ${isMonth
+      ? monthGridGerante()
+      : `<div class="days-grid">${days.map(dayCard).join('')}</div>`}`;
 }
 
 function dispoFor(date) {
@@ -358,7 +458,7 @@ function viewEquipe() {
     return `<div class="leave-row">
       ${avatar(e)}
       <div><div class="member-name">${esc(e?.nom || '—')}</div>
-        <div class="leave-dates">${fmtShort(c.debut)} → ${fmtShort(c.fin)}</div></div>
+        <div class="leave-dates">${esc(leaveType(c.type))} · ${fmtShort(c.debut)} → ${fmtShort(c.fin)}</div></div>
       ${S.role === 'gerante' ? `<div class="leave-actions">
         <button class="btn btn-primary" data-valid="${c.id}">Valider</button>
         <button class="btn btn-danger" data-refuseconge="${c.id}">Refuser</button></div>` : ''}
@@ -373,33 +473,65 @@ function viewEquipe() {
     <div class="card">${conges || '<div style="padding:14px;color:var(--muted)">Aucune demande.</div>'}</div>`;
 }
 
+function shiftRow(s, me) {
+  const t = typeOf(s); const b = boatOf(s);
+  const mates = crewIds(s).filter((id) => id !== me.id).map(empOf).filter(Boolean);
+  return `<div class="shift">
+    <div class="shift-date">${fmtShort(dateOf(s))}</div>
+    <div class="shift-main">
+      <div class="shift-title">${esc(t.nom)} · ${fmtTime(s.debut)}–${fmtTime(s.fin)}</div>
+      <div class="shift-sub">${esc(b.nom)}${mates.length ? ` · avec ${mates.map((m) => esc(m.nom)).join(', ')}` : ''}</div>
+    </div>
+  </div>`;
+}
+
+/* Employé : un point = je travaille, une case dorée = congé validé. */
+function monthCellMine(me, date, inMonth) {
+  const work = sortiesOf(date).some((s) => crewIds(s).includes(me.id));
+  const leave = S.conges.some((c) => c.employeId === me.id && c.statut === 'valide' && date >= c.debut && date <= c.fin);
+  const pending = !leave && S.conges.some((c) => c.employeId === me.id && c.statut === 'demande' && date >= c.debut && date <= c.fin);
+  const { attr } = cellShell(date, inMonth, [work ? 'is-work' : '', leave ? 'is-leave' : '', pending ? 'is-pending' : ''].join(' '));
+  return `<button ${attr} aria-label="${fmtLong(date)}">
+    <span class="mnum">${parse(date).getDate()}</span>
+    <span class="mpips">${work ? '<i class="pip is-on"></i>' : ''}</span>
+  </button>`;
+}
+
+function myMonthBlock(me) {
+  const cells = monthCells(S.monthOffset);
+  return `
+    <section class="month-card card">
+      ${monthHead()}${cells.map((c) => monthCellMine(me, c.date, c.inMonth)).join('')}</div>
+      <div class="legend">
+        <span><i class="pip is-on"></i>je travaille</span>
+        <span><i class="pip is-leave"></i>congé</span>
+        <span><i class="pip is-pending"></i>demande</span>
+      </div>
+    </section>`;
+}
+
 function viewMoi() {
   const me = empOf(S.moi);
   if (!me) return '<h1 class="page-title">Mon planning</h1><p class="page-sub">Compte non relié à un employé.</p>';
-  const days = weekDays();
+  const isMonth = S.mode === 'month';
+  const days = isMonth ? monthDays(S.monthOffset) : weekDays();
   const mine = S.sorties
     .filter((s) => s.statut !== 'annulee' && crewIds(s).includes(me.id) && days.includes(dateOf(s)))
     .sort((a, b) => a.debut.localeCompare(b.debut));
-  const rows = mine.map((s) => {
-    const t = typeOf(s); const b = boatOf(s);
-    const mates = crewIds(s).filter((id) => id !== me.id).map(empOf).filter(Boolean);
-    return `<div class="shift">
-      <div class="shift-date">${fmtShort(dateOf(s))}</div>
-      <div class="shift-main">
-        <div class="shift-title">${esc(t.nom)} · ${fmtTime(s.debut)}–${fmtTime(s.fin)}</div>
-        <div class="shift-sub">${esc(b.nom)}${mates.length ? ` · avec ${mates.map((m) => esc(m.nom)).join(', ')}` : ''}</div>
-      </div>
-    </div>`;
-  }).join('');
-  const mesConges = S.conges.filter((c) => c.employeId === me.id).map((c) =>
-    `<div class="leave-row"><div><div class="member-name">${esc(c.type)}</div>
-      <div class="leave-dates">${fmtShort(c.debut)} → ${fmtShort(c.fin)}</div></div>
-      <div class="member-state">${esc(c.statut)}</div></div>`).join('');
+  const rows = mine.map((s) => shiftRow(s, me)).join('');
+  const mesConges = S.conges
+    .filter((c) => c.employeId === me.id && c.fin >= days[0] && c.debut <= days[days.length - 1])
+    .map((c) =>
+      `<div class="leave-row"><div><div class="member-name">${esc(leaveType(c.type))}</div>
+        <div class="leave-dates">${fmtShort(c.debut)} → ${fmtShort(c.fin)}</div></div>
+        <div class="member-state">${esc(leaveStatut(c.statut))}</div></div>`).join('');
 
   return `
-    <h1 class="page-title">Mon planning</h1>
+    <div class="page-head"><h1 class="page-title">Mon planning</h1>${segSwitch()}</div>
     <p class="page-sub">${esc(me.nom)} · ${(me.roles || []).join(' · ')}</p>
-    <div class="card">${rows || '<div style="padding:14px;color:var(--muted)">Aucune sortie cette semaine.</div>'}</div>
+    ${periodNav(isMonth ? monthLabel(S.monthOffset) : weekLabel())}
+    ${isMonth ? myMonthBlock(me) : ''}
+    <div class="card">${rows || `<div style="padding:14px;color:var(--muted)">Aucune sortie ${isMonth ? 'ce mois-ci' : 'cette semaine'}.</div>`}</div>
     ${mesConges ? `<p class="section-label">Mes congés</p><div class="card">${mesConges}</div>` : ''}
     <button class="btn btn-primary" style="margin-top:16px;width:100%" data-newleave>Demander un congé</button>`;
 }
@@ -451,6 +583,23 @@ function openSortie(id) {
       <div class="people">${add || '<div style="color:var(--muted);font-size:14px">Personne de disponible</div>'}</div>
       ${blocked ? `<p class="section-label">Indisponibles</p><div class="people">${blocked}</div>` : ''}`
     : '<p class="section-label">Lecture seule</p><div style="color:var(--muted);font-size:14px">Seule la gérante modifie l’équipage.</div>'}
+    <button class="btn btn-ghost" style="width:100%;margin-top:16px" data-close>Fermer</button>
+  `);
+}
+
+/* Fiche d'un jour, ouverte depuis la grille du mois. */
+function openDay(date) {
+  const list = sortiesOf(date);
+  const pax = list.reduce((n, s) => n + s.pax, 0);
+  const me = empOf(S.moi);
+  const leave = me && S.conges.find((c) => c.employeId === me.id && c.statut === 'valide' && date >= c.debut && date <= c.fin);
+  openSheet(`
+    <h2>${fmtLong(date)}</h2>
+    <p class="sub">${list.length ? `${list.length} sortie${list.length > 1 ? 's' : ''} · ${pax} passager${pax > 1 ? 's' : ''}` : 'Aucune sortie'}</p>
+    ${leave ? `<div class="dispo dispo--ko">${esc(me.nom)} est en congé (${esc(leaveType(leave.type))})</div>` : ''}
+    ${list.length
+      ? `<p class="section-label">Bateaux</p><div class="people">${list.map((s) => sortieCard(s)).join('')}</div>`
+      : '<p style="color:var(--muted);font-size:14px">Les trois bateaux sont libres.</p>'}
     <button class="btn btn-ghost" style="width:100%;margin-top:16px" data-close>Fermer</button>
   `);
 }
@@ -520,11 +669,14 @@ document.addEventListener('click', async (ev) => {
     return;
   }
 
-  const elm = ev.target.closest('[data-route],[data-week],[data-sortie],[data-accept],[data-refuse],[data-valid],[data-refuseconge],[data-newleave],[data-close]');
+  const elm = ev.target.closest('[data-route],[data-week],[data-month],[data-mode],[data-day],[data-sortie],[data-accept],[data-refuse],[data-valid],[data-refuseconge],[data-newleave],[data-close]');
   if (!elm) return;
 
   if (elm.dataset.route) { S.route = elm.dataset.route; closeSheet(); render(); window.scrollTo({ top: 0 }); return; }
+  if (elm.dataset.mode) { S.mode = elm.dataset.mode; lsSet('faaroa.mode', S.mode); render(); return; }
   if (elm.dataset.week) { S.weekOffset += Number(elm.dataset.week); render(); return; }
+  if (elm.dataset.month) { S.monthOffset += Number(elm.dataset.month); render(); return; }
+  if (elm.dataset.day) { openDay(elm.dataset.day); return; }
   if (elm.dataset.sortie) { openSortie(elm.dataset.sortie); return; }
   if (elm.hasAttribute('data-close')) { closeSheet(); return; }
 

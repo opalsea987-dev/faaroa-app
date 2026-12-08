@@ -165,7 +165,8 @@ async function loadAll() {
   const err = [b, e, t, so, af, cg, dm].map((r) => r.error).find(Boolean);
   if (err) throw err;
 
-  S.bateaux = b.data || [];
+  // Un bateau désactivé disparaît de l'app (historique conservé en base).
+  S.bateaux = (b.data || []).filter((x) => x.actif !== false);
   S.employes = e.data || [];
   S.types = t.data || [];
   const affBySortie = {};
@@ -278,7 +279,7 @@ function sortieCard(s) {
 
 function dayCard(date) {
   const isToday = date === day(0);
-  const sansBateau = sortiesOf(date).filter((s) => !s.bateauId);
+  const sansBateau = sortiesOf(date).filter((s) => !s.bateauId || !get(S.bateaux, s.bateauId));
   return `
     <section class="day-card card">
       <header class="day-head">

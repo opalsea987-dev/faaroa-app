@@ -168,3 +168,11 @@ body{
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
 }
+
+/* ---------- auth + top bar (v0.2) ---------- */
+.top-right{display:flex;align-items:center;gap:8px}
+.btn-quit{background:none;border:0;font:inherit;font-size:14px;font-weight:600;color:var(--muted);padding:8px 4px;cursor:pointer}
+.auth{max-width:420px;margin:8vh auto 0}
+.auth-card{padding:16px}
+.auth-err{color:var(--alert);font-size:14px;margin:8px 0 0}
+.badge-demo[hidden]{display:none}

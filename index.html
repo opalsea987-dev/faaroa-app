@@ -13,20 +13,23 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">◗</span>
       <span class="brand-name">Faaroa</span>
-      <span class="badge-demo">DÉMO</span>
+      <span class="badge-demo" id="demo-badge" hidden>DÉMO</span>
     </div>
-    <label class="role-pick">
-      <span class="sr">Voir en tant que</span>
-      <select id="role">
-        <option value="gerante">Gérante</option>
-        <option value="employe">Employé 1</option>
-      </select>
-    </label>
+    <div class="top-right">
+      <label class="role-pick" id="role-wrap" hidden>
+        <span class="sr">Voir en tant que</span>
+        <select id="role">
+          <option value="gerante">Gérante</option>
+          <option value="employe">Aperçu employé</option>
+        </select>
+      </label>
+      <button class="btn-quit" id="logout" hidden>Quitter</button>
+    </div>
   </header>
 
   <main id="view" class="view" aria-live="polite"></main>
 
-  <nav class="tabbar" aria-label="Navigation principale">
+  <nav class="tabbar" id="tabbar" aria-label="Navigation principale" hidden>
     <button class="tab" data-route="today"><span class="tab-ico">☀️</span><span>Aujourd’hui</span></button>
     <button class="tab" data-route="week"><span class="tab-ico">🗓️</span><span>Semaine</span></button>
     <button class="tab" data-route="demandes"><span class="tab-ico">📩</span><span>Demandes</span><span class="dot" id="dot-demande"></span></button>
@@ -37,6 +40,8 @@
   <div id="sheet-root"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

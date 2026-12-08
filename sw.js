@@ -2,7 +2,7 @@
    Les données viennent de Supabase : on ne les met JAMAIS en cache.
    Rôle : démarrage rapide + app utilisable avec un réseau qui saute. */
 
-const VERSION = 'faaroa-v1';
+const VERSION = 'faaroa-v2';
 const SHELL = [
   './',
   './index.html',

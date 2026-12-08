@@ -95,6 +95,23 @@ body{
 .btn-ghost{background:transparent;border-color:transparent;color:var(--muted);text-decoration:underline;padding:8px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 
+/* ---------- installer l'app ---------- */
+.install{
+  display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);
+  border-radius:var(--radius);padding:10px 8px 10px 12px;margin:0 0 14px;box-shadow:var(--shadow);
+}
+.install-txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.install-txt strong{font-size:14px}
+.install-txt span{font-size:12.5px;color:var(--muted)}
+.btn-sm{padding:7px 12px;min-height:36px;font-size:14px;border-radius:10px;white-space:nowrap}
+.install-x{border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:6px 6px;cursor:pointer}
+.link-install{
+  display:block;margin:18px auto 0;background:none;border:0;color:var(--sea);
+  font:inherit;font-size:14px;font-weight:600;text-decoration:underline;cursor:pointer;padding:8px;
+}
+.steps{margin:10px 0 0;padding-left:22px}
+.steps li{margin:9px 0;font-size:15px}
+
 /* ---------- équipe ---------- */
 .member{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid #f0ece3}
 .member:first-child{border-top:0}

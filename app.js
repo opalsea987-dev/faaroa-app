@@ -37,6 +37,8 @@ const eur = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const el = (id) => document.getElementById(id);
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const lsSet = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (_) {} };
 const get = (arr, id) => arr.find((x) => x.id === id);
 const typeOf = (s) => get(S.types, s.typeId) || { nom: 'Sortie', court: 'Sortie' };
 const boatOf = (s) => get(S.bateaux, s.bateauId) || { nom: '—', capacite: 0 };
@@ -64,6 +66,64 @@ function frError(msg) {
   if (/Invalid login credentials/i.test(m)) return 'E-mail ou mot de passe incorrect.';
   if (/Email not confirmed/i.test(m)) return 'Adresse e-mail non confirmée.';
   return m;
+}
+
+/* ------------------------------------------------------------------ */
+/* Installation (PWA)                                                  */
+/* ------------------------------------------------------------------ */
+let installEvt = null;
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installHidden = () => lsGet('faaroa.install.hide') === '1';
+
+window.addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault(); installEvt = ev; syncInstall();
+});
+window.addEventListener('appinstalled', () => {
+  installEvt = null; lsSet('faaroa.install.hide', null); syncInstall();
+  toast('App installée · retrouvez-la sur votre écran d’accueil');
+});
+
+function installBanner() {
+  if (isStandalone() || installHidden()) return '';
+  return `<div class="install" id="install-banner">
+    <div class="install-txt"><strong>Installer l’app</strong><span>Plein écran, sur votre écran d’accueil.</span></div>
+    <button class="btn btn-primary btn-sm" data-act="install">Installer</button>
+    <button class="install-x" data-act="install-hide" aria-label="Masquer">×</button>
+  </div>`;
+}
+
+function syncInstall() {
+  const b = el('install-banner');
+  if (b && (isStandalone() || installHidden())) b.remove();
+}
+
+function installHelp() {
+  const steps = isIOS()
+    ? ['Ouvrez cette page dans <strong>Safari</strong> (pas Chrome).',
+       'Touchez <strong>Partager</strong> — le carré avec la flèche vers le haut.',
+       'Choisissez <strong>« Sur l’écran d’accueil »</strong>, puis <strong>Ajouter</strong>.']
+    : ['Ouvrez le menu du navigateur (<strong>⋮</strong> en haut à droite).',
+       'Touchez <strong>« Installer l’application »</strong> ou <strong>« Ajouter à l’écran d’accueil »</strong>.',
+       'Confirmez avec <strong>Installer</strong>.'];
+  openSheet(`
+    <h2>Installer l’app</h2>
+    <p class="sub">L’app s’ajoute à votre écran d’accueil comme une application normale. Pas besoin de passer par un store.</p>
+    <ol class="steps">${steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+    <button class="btn btn-ghost" style="width:100%;margin-top:16px" data-close>J’ai compris</button>`);
+}
+
+async function startInstall() {
+  if (isStandalone()) { toast('L’app est déjà installée'); return; }
+  if (installEvt) {
+    installEvt.prompt();
+    const { outcome } = await installEvt.userChoice;
+    installEvt = null;
+    if (outcome === 'accepted') toast('Installation lancée…');
+    syncInstall();
+    return;
+  }
+  installHelp();
 }
 
 /* ------------------------------------------------------------------ */
@@ -137,6 +197,7 @@ function showAuth(message = '') {
         ${message ? `<p class="auth-err">${esc(message)}</p>` : ''}
         <button class="btn btn-primary" type="submit" style="width:100%;margin-top:8px">Se connecter</button>
       </form>
+      ${isStandalone() || installHidden() ? '' : '<button class="link-install" data-act="install">Installer l’app sur ce téléphone</button>'}
     </div>`;
   const form = el('auth-form');
   form.addEventListener('submit', async (ev) => {
@@ -221,6 +282,7 @@ function viewToday() {
     <h1 class="page-title">${fmtLong(t)}</h1>
     <p class="page-sub">${list.length} sortie${list.length > 1 ? 's' : ''} · ${list.reduce((n, s) => n + s.pax, 0)} passagers
       ${manques ? ` · <strong style="color:var(--alert)">${manques} à compléter</strong>` : ''}</p>
+    ${installBanner()}
     ${list.length ? list.map(sortieCard).join('') : '<div class="card" style="padding:18px">Aucune sortie aujourd’hui.</div>'}
     <p class="section-label">Demain</p>
     <div class="card" style="padding:14px">${demain ? `${demain} sortie${demain > 1 ? 's' : ''} prévue${demain > 1 ? 's' : ''}` : 'Rien de prévu'}</div>`;
@@ -438,6 +500,16 @@ async function delCrew(sortieId, empId) {
 
 document.addEventListener('click', async (ev) => {
   if (ev.target.hasAttribute('data-overlay')) { closeSheet(); return; }
+
+  const actBtn = ev.target.closest('[data-act]');
+  if (actBtn) {
+    if (actBtn.dataset.act === 'install') { startInstall(); return; }
+    if (actBtn.dataset.act === 'install-hide') {
+      lsSet('faaroa.install.hide', '1');
+      actBtn.closest('.install')?.remove();
+      return;
+    }
+  }
 
   const addBtn = ev.target.closest('[data-add]');
   const delBtn = ev.target.closest('[data-del]');

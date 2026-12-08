@@ -1,0 +1,81 @@
+/* Faaroa — service worker (coquille uniquement, pas d'offline-first).
+   Les données viennent de Supabase : on ne les met JAMAIS en cache.
+   Rôle : démarrage rapide + app utilisable avec un réseau qui saute. */
+
+const VERSION = 'faaroa-v1';
+const SHELL = [
+  './',
+  './index.html',
+  './app.css',
+  './app.js',
+  './config.js',
+  './vendor/supabase.js',
+  './manifest.webmanifest',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png',
+  './apple-touch-icon.png',
+  './favicon-32.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(VERSION);
+    // allSettled : un fichier manquant ne casse pas l'installation.
+    await Promise.allSettled(SHELL.map((url) => cache.add(new Request(url, { cache: 'reload' }))));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  let url;
+  try { url = new URL(req.url); } catch (_) { return; }
+
+  // Cross-origin (Supabase, CDN éventuel) : réseau direct, jamais de cache.
+  if (url.origin !== self.location.origin) return;
+  // Requêtes partielles / range : on laisse passer.
+  if (req.headers.has('range')) return;
+
+  // Navigation : réseau d'abord (pour recevoir les mises à jour), sinon coquille.
+  if (req.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        const fresh = await fetch(req);
+        const cache = await caches.open(VERSION);
+        cache.put('./index.html', fresh.clone());
+        return fresh;
+      } catch (_) {
+        return (await caches.match('./index.html')) || (await caches.match('./')) ||
+          new Response('Hors ligne', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+      }
+    })());
+    return;
+  }
+
+  // Statique même origine : réseau d'abord (pas de JS périmé après un déploiement),
+  // cache en secours quand le réseau manque.
+  event.respondWith((async () => {
+    try {
+      const res = await fetch(req);
+      if (res && res.ok) {
+        const cache = await caches.open(VERSION);
+        cache.put(req, res.clone());
+      }
+      return res;
+    } catch (_) {
+      const cached = await caches.match(req);
+      return cached || new Response('', { status: 504 });
+    }
+  })());
+});

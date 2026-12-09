@@ -177,7 +177,7 @@ async function loadAll() {
     sb.from('sorties').select('id,type_id,debut,fin,bateau_id,pax,statut').order('debut'),
     sb.from('affectations').select('id,sortie_id,employe_id,role,actif').eq('actif', true),
     sb.from('conges').select('id,employe_id,debut,fin,type,statut').order('debut'),
-    sb.from('demandes').select('id,billetweb_order_id,session_debut,type_nom,pax,montant_eur,client_nom,statut,reponse_message,decidee_le,cree_le').order('cree_le', { ascending: false }),
+    sb.from('demandes').select('id,billetweb_order_id,session_debut,type_nom,pax,montant_eur,client_nom,client_prenom,client_email,client_tel,notes,pax_details,statut,reponse_message,decidee_le,cree_le').order('cree_le', { ascending: false }),
   ]);
   const err = [b, e, t, so, af, cg, dm].map((r) => r.error).find(Boolean);
   if (err) throw err;
@@ -204,6 +204,8 @@ async function loadAll() {
     id: d.id, nom: d.client_nom || 'Demande directe', typeNom: d.type_nom || 'Sortie',
     date: d.session_debut ? isoOf(new Date(d.session_debut)) : null,
     pax: d.pax || 1, montant: Number(d.montant_eur) || 0, statut: d.statut,
+    prenom: d.client_prenom || '', tel: d.client_tel || '', mail: d.client_email || '',
+    notes: d.notes || '', passagers: Array.isArray(d.pax_details) ? d.pax_details : [],
     reponse: d.reponse_message || '', decideeLe: d.decidee_le || null,
     age: d.cree_le ? ageLabel(new Date(d.cree_le)) : '',
   }));
@@ -444,7 +446,7 @@ function viewDemandes() {
     const { libres, dispo } = dispoFor(d.date);
     const ok = d.date && libres.length > 0 && dispo.length >= 2;
     return `
-      <article class="card demande ${d.statut !== 'nouvelle' ? 'demande--done' : ''}">
+      <article class="card demande demande--tap ${d.statut !== 'nouvelle' ? 'demande--done' : ''}" data-demande="${d.id}">
         <div class="demande-top"><span class="demande-name">${esc(d.nom)}</span><span class="demande-age">${esc(d.age)}</span></div>
         <div class="demande-line">${esc(typeLabel(d.typeNom))}${d.date ? ` · ${fmtShort(d.date)}` : ''}</div>
         <div class="demande-meta"><span>${d.pax} personne${d.pax > 1 ? 's' : ''}</span>${d.montant ? `<span class="demande-price">${eur.format(d.montant)}</span>` : ''}</div>
@@ -633,6 +635,38 @@ function openDay(date) {
   `);
 }
 
+/* Fiche détaillée d'une demande de réservation. */
+function openDemande(id) {
+  const d = get(S.demandes, id);
+  if (!d) return;
+  const qui = [d.prenom, d.nom].filter(Boolean).join(' ') || 'Demande directe';
+  const passagers = d.passagers.length
+    ? `<p class="section-label">Passagers (${d.passagers.length})</p>
+       <div class="people">${d.passagers.map((p) => `<div class="person"><span>${esc([p.prenom, p.nom].filter(Boolean).join(' ') || 'Passager')}</span><span class="person-why">${esc(p.tarif || '')}</span></div>`).join('')}</div>`
+    : '';
+  openSheet(`
+    <h2>${esc(qui)}</h2>
+    <p class="sub">${esc(typeLabel(d.typeNom))}${d.date ? ` · ${fmtLong(d.date)}` : ''}${d.date ? ` · ${fmtTime(d.date)}` : ''}</p>
+    <div class="demande-meta" style="margin-bottom:6px">
+      <span>${d.pax} personne${d.pax > 1 ? 's' : ''}</span>
+      ${d.montant ? `<span class="demande-price">${eur.format(d.montant)}</span>` : ''}
+    </div>
+    ${d.tel ? `<a class="contact-line" href="tel:${esc(d.tel.replace(/\s/g, ''))}">📞 ${esc(d.tel)}</a>` : ''}
+    ${d.mail ? `<a class="contact-line" href="mailto:${esc(d.mail)}">✉️ ${esc(d.mail)}</a>` : ''}
+    ${d.notes ? `<p class="section-label">Demandes particulières</p><div class="demande-msg" style="font-style:normal">${esc(d.notes)}</div>` : ''}
+    ${passagers}
+    ${d.reponse ? `<p class="section-label">Message de la gérante</p><div class="demande-msg">« ${esc(d.reponse)} »</div>` : ''}
+    ${d.statut === 'nouvelle' ? `
+      <div class="actions" style="margin-top:16px">
+        <button class="btn btn-primary" data-decide="${d.id}:acceptee">Accepter</button>
+        <button class="btn btn-danger" data-decide="${d.id}:refusee">Refuser</button>
+      </div>`
+    : `<div class="dispo" style="margin-top:14px">${d.statut === 'acceptee' ? 'Acceptée — lien de paiement en cours d’envoi'
+        : d.statut === 'payee' ? 'Payée' : d.statut === 'expiree' ? 'Expirée' : 'Refusée'}</div>`}
+    <button class="btn btn-ghost" style="width:100%;margin-top:10px" data-close>Fermer</button>
+  `);
+}
+
 /* Décision sur une demande : message optionnel pour le client. */
 function openDecision(id, statut) {
   const d = get(S.demandes, id);
@@ -757,7 +791,7 @@ document.addEventListener('click', async (ev) => {
     return;
   }
 
-  const elm = ev.target.closest('[data-route],[data-week],[data-month],[data-mode],[data-day],[data-sortie],[data-emp],[data-planmoi],[data-accept],[data-refuse],[data-valid],[data-refuseconge],[data-newleave],[data-moi],[data-close]');
+  const elm = ev.target.closest('[data-route],[data-week],[data-month],[data-mode],[data-day],[data-sortie],[data-emp],[data-planmoi],[data-decide],[data-confirm],[data-demande],[data-valid],[data-refuseconge],[data-newleave],[data-moi],[data-close]');
   if (!elm) return;
 
   if (elm.dataset.route) { S.route = elm.dataset.route; closeSheet(); render(); window.scrollTo({ top: 0 }); return; }
@@ -774,6 +808,7 @@ document.addEventListener('click', async (ev) => {
   if (elm.hasAttribute('data-close')) { closeSheet(); return; }
   if (elm.hasAttribute('data-moi')) { S.moi = S.profil?.employe_id || S.moi; render(); window.scrollTo({ top: 0 }); return; }
 
+  if (elm.dataset.demande) { openDemande(elm.dataset.demande); return; }
   if (elm.dataset.decide) {
     const [id, statut] = elm.dataset.decide.split(':');
     openDecision(id, statut); return;

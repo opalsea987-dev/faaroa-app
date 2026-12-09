@@ -454,9 +454,9 @@ function viewEquipe() {
     const s = sortiesOf(t).find((x) => crewIds(x).includes(e.id));
     const state = isLeave(e.id, t) ? 'En congé' : s ? `En mer · ${boatOf(s).nom}` : 'À quai';
     const cls = isLeave(e.id, t) ? 'member-state--off' : s ? 'member-state--sea' : '';
-    return `<div class="member">${avatar(e)}
+    return `<button class="member member--btn" data-emp="${e.id}">${avatar(e)}
       <div><div class="member-name">${esc(e.nom)}</div><div class="member-role">${(e.roles || []).join(' · ')}</div></div>
-      <div class="member-state ${cls}">${state}</div></div>`;
+      <div class="member-state ${cls}">${state}</div><span class="member-chev">›</span></button>`;
   }).join('');
 
   const enAttente = S.conges.filter((c) => c.statut === 'demande');
@@ -540,7 +540,9 @@ function viewMoi() {
     ${isMonth ? myMonthBlock(me) : ''}
     <div class="card">${rows || `<div style="padding:14px;color:var(--muted)">Aucune sortie ${isMonth ? 'ce mois-ci' : 'cette semaine'}.</div>`}</div>
     ${mesConges ? `<p class="section-label">Mes congés</p><div class="card">${mesConges}</div>` : ''}
-    <button class="btn btn-primary" style="margin-top:16px;width:100%" data-newleave>Demander un congé</button>`;
+    ${S.role === 'employe' || !S.profil?.employe_id || S.moi === S.profil.employe_id
+      ? '<button class="btn btn-primary" style="margin-top:16px;width:100%" data-newleave>Demander un congé</button>'
+      : '<button class="btn btn-ghost" style="margin-top:16px;width:100%" data-moi>Revenir à mon planning</button>'}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -611,6 +613,47 @@ function openDay(date) {
   `);
 }
 
+/* Planning d'un employé, ouvert depuis l'onglet Équipe. */
+function openMembre(id) {
+  const me = empOf(id);
+  if (!me) return;
+  const from = day(0);
+  const to = day(21);
+  const list = S.sorties
+    .filter((s) => s.statut !== 'annulee' && crewIds(s).includes(me.id))
+    .filter((s) => dateOf(s) >= from && dateOf(s) <= to)
+    .sort((a, b) => a.debut.localeCompare(b.debut));
+
+  const rows = list.map((s) => {
+    const t = typeOf(s); const b = boatOf(s);
+    const mates = crewIds(s).filter((x) => x !== me.id).map(empOf).filter(Boolean).map((m) => esc(m.nom));
+    return `<div class="shift">
+      <div class="shift-date">${fmtShort(dateOf(s))}</div>
+      <div class="shift-main">
+        <div class="shift-title">${esc(t.nom)} · ${fmtTime(s.debut)}–${fmtTime(s.fin)}</div>
+        <div class="shift-sub">${esc(b.nom)}${mates.length ? ` · avec ${mates.join(', ')}` : ''}${s.pax ? ` · ${s.pax} pax` : ''}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const conges = S.conges
+    .filter((c) => c.employeId === me.id && c.statut !== 'refuse' && c.fin >= from)
+    .map((c) => `<div class="leave-row"><div>
+      <div class="member-name">${esc(leaveType(c.type))}</div>
+      <div class="leave-dates">${fmtShort(c.debut)} → ${fmtShort(c.fin)} · ${esc(leaveStatut(c.statut))}</div>
+    </div></div>`).join('');
+
+  openSheet(`
+    <h2>${esc(me.nom)}</h2>
+    <p class="sub">${(me.roles || []).join(' · ') || 'Équipier'} · ${list.length} sortie${list.length > 1 ? 's' : ''} sur 3 semaines</p>
+    ${list.length
+      ? `<p class="section-label">Prochaines sorties</p><div class="card">${rows}</div>`
+      : '<div class="dispo">Aucune sortie sur les 3 prochaines semaines.</div>'}
+    ${conges ? `<p class="section-label">Congés</p><div class="card">${conges}</div>` : ''}
+    ${S.role === 'gerante' ? `<button class="btn btn-primary" style="width:100%;margin-top:16px" data-planmoi="${me.id}">Voir son planning complet</button>` : ''}
+    <button class="btn btn-ghost" style="width:100%;margin-top:8px" data-close>Fermer</button>`);
+}
+
 function openLeaveForm() {
   openSheet(`
     <h2>Demander un congé</h2>
@@ -676,7 +719,7 @@ document.addEventListener('click', async (ev) => {
     return;
   }
 
-  const elm = ev.target.closest('[data-route],[data-week],[data-month],[data-mode],[data-day],[data-sortie],[data-accept],[data-refuse],[data-valid],[data-refuseconge],[data-newleave],[data-close]');
+  const elm = ev.target.closest('[data-route],[data-week],[data-month],[data-mode],[data-day],[data-sortie],[data-emp],[data-planmoi],[data-accept],[data-refuse],[data-valid],[data-refuseconge],[data-newleave],[data-moi],[data-close]');
   if (!elm) return;
 
   if (elm.dataset.route) { S.route = elm.dataset.route; closeSheet(); render(); window.scrollTo({ top: 0 }); return; }
@@ -684,8 +727,14 @@ document.addEventListener('click', async (ev) => {
   if (elm.dataset.week) { S.weekOffset += Number(elm.dataset.week); render(); return; }
   if (elm.dataset.month) { S.monthOffset += Number(elm.dataset.month); render(); return; }
   if (elm.dataset.day) { openDay(elm.dataset.day); return; }
+  if (elm.dataset.emp) { openMembre(elm.dataset.emp); return; }
+  if (elm.dataset.planmoi) {
+    S.moi = elm.dataset.planmoi; S.route = 'moi'; closeSheet(); render();
+    window.scrollTo({ top: 0 }); return;
+  }
   if (elm.dataset.sortie) { openSortie(elm.dataset.sortie); return; }
   if (elm.hasAttribute('data-close')) { closeSheet(); return; }
+  if (elm.hasAttribute('data-moi')) { S.moi = S.profil?.employe_id || S.moi; render(); window.scrollTo({ top: 0 }); return; }
 
   if (elm.dataset.accept) {
     const { error } = await sb.from('demandes').update({ statut: 'acceptee' }).eq('id', elm.dataset.accept);

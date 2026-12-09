@@ -307,6 +307,7 @@ body{
 .member:first-child{border-top:0}
 .member-name{font-weight:700}
 .member-role{font-size:12.5px;color:var(--muted)}
+.member-right{margin-left:auto;display:flex;align-items:center;gap:6px}
 .member-state{margin-left:auto;font-size:12.5px;color:var(--muted);text-align:right}
 .member-state--sea{color:var(--ocean-700);font-weight:700}
 .member-state--off{color:var(--warn);font-weight:700}

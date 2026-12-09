@@ -271,7 +271,7 @@ function sortieCard(s) {
       </span>
       <span class="sortie-meta">
         <span class="crew">${crewIds(s).map((id) => avatar(empOf(id))).join('')}</span>
-        ${manque ? `<span class="crew-empty">${manque} équipier manquant</span>` : ''}
+        ${manque ? `<span class="crew-empty">${manque} chauffeur manquant</span>` : ''}
         <span class="pax">${pax}</span>
       </span>
     </button>`;
@@ -359,7 +359,7 @@ function cellShell(date, inMonth, extra = '') {
   return { cls, attr: `class="${cls}" data-day="${date}"` };
 }
 
-/* Gérante : 3 traits = les 3 bateaux, teal = sortie, corail = équipage incomplet. */
+/* Gérante : 3 traits = les 3 bateaux, teal = sortie, corail = chauffeurs manquants. */
 function monthCellGerante(date, inMonth) {
   const list = sortiesOf(date);
   const pax = list.reduce((n, s) => n + s.pax, 0);
@@ -432,7 +432,7 @@ function viewDemandes() {
         <div class="demande-meta"><span>${d.pax} personne${d.pax > 1 ? 's' : ''}</span>${d.montant ? `<span class="demande-price">${eur.format(d.montant)}</span>` : ''}</div>
         ${d.statut === 'nouvelle' ? `
           <div class="dispo ${ok ? '' : 'dispo--ko'}">
-            ${ok ? `✓ ${esc(libres[0].nom)} libre · ${dispo.length} équipiers disponibles` : '✗ Pas assez de bateau ou d’équipage — à arbitrer'}
+            ${ok ? `✓ ${esc(libres[0].nom)} libre · ${dispo.length} chauffeurs disponibles` : '✗ Pas assez de bateau ou de chauffeurs — à arbitrer'}
           </div>
           <div class="actions">
             <button class="btn btn-primary" data-accept="${d.id}">Accepter</button>
@@ -452,11 +452,11 @@ function viewEquipe() {
   const t = day(0);
   const rows = S.employes.map((e) => {
     const s = sortiesOf(t).find((x) => crewIds(x).includes(e.id));
-    const state = isLeave(e.id, t) ? 'En congé' : s ? `En mer · ${boatOf(s).nom}` : 'À quai';
+    const state = isLeave(e.id, t) ? 'En congé' : s ? `En mer · ${boatOf(s).nom}` : '';
     const cls = isLeave(e.id, t) ? 'member-state--off' : s ? 'member-state--sea' : '';
     return `<button class="member member--btn" data-emp="${e.id}">${avatar(e)}
       <div><div class="member-name">${esc(e.nom)}</div><div class="member-role">${(e.roles || []).join(' · ')}</div></div>
-      <div class="member-state ${cls}">${state}</div><span class="member-chev">›</span></button>`;
+      <div class="member-right">${state ? `<div class="member-state ${cls}">${state}</div>` : ''}<span class="member-chev">›</span></div></button>`;
   }).join('');
 
   const enAttente = S.conges.filter((c) => c.statut === 'demande');
@@ -585,13 +585,13 @@ function openSortie(id) {
   openSheet(`
     <h2>${esc(t.nom)}</h2>
     <p class="sub">${fmtLong(dateOf(s))} · ${fmtTime(s.debut)}–${fmtTime(s.fin)} · ${esc(b.nom)} · ${s.pax}/${b.capacite} passagers</p>
-    ${missing(s) ? `<div class="dispo dispo--ko">Il manque ${missing(s)} équipier${missing(s) > 1 ? 's' : ''} pour partir</div>` : ''}
-    <p class="section-label">Équipage (${crewIds(s).length})</p>
+    ${missing(s) ? `<div class="dispo dispo--ko">Il manque ${missing(s)} chauffeur${missing(s) > 1 ? 's' : ''} pour partir</div>` : ''}
+    <p class="section-label">Chauffeurs (${crewIds(s).length})</p>
     <div class="people">${crew || '<div style="color:var(--muted);font-size:14px">Personne pour l’instant</div>'}</div>
     ${peutEditer ? `<p class="section-label">Ajouter</p>
       <div class="people">${add || '<div style="color:var(--muted);font-size:14px">Personne de disponible</div>'}</div>
       ${blocked ? `<p class="section-label">Indisponibles</p><div class="people">${blocked}</div>` : ''}`
-    : '<p class="section-label">Lecture seule</p><div style="color:var(--muted);font-size:14px">Seule la gérante modifie l’équipage.</div>'}
+    : '<p class="section-label">Lecture seule</p><div style="color:var(--muted);font-size:14px">Seule la gérante modifie les chauffeurs.</div>'}
     <button class="btn btn-ghost" style="width:100%;margin-top:16px" data-close>Fermer</button>
   `);
 }
@@ -645,7 +645,7 @@ function openMembre(id) {
 
   openSheet(`
     <h2>${esc(me.nom)}</h2>
-    <p class="sub">${(me.roles || []).join(' · ') || 'Équipier'} · ${list.length} sortie${list.length > 1 ? 's' : ''} sur 3 semaines</p>
+    <p class="sub">${(me.roles || []).join(' · ') || 'Chauffeur'} · ${list.length} sortie${list.length > 1 ? 's' : ''} sur 3 semaines</p>
     ${list.length
       ? `<p class="section-label">Prochaines sorties</p><div class="card">${rows}</div>`
       : '<div class="dispo">Aucune sortie sur les 3 prochaines semaines.</div>'}
@@ -683,17 +683,17 @@ async function addCrew(sortieId, empId) {
   const e = empOf(empId);
   const { error } = await sb.from('affectations').insert({
     sortie_id: sortieId, employe_id: empId,
-    role: (e && e.roles && e.roles[0]) || 'equipier',
+    role: (e && e.roles && e.roles[0]) || 'chauffeur',
   });
   if (error) { toast(frError(error.message)); return false; }
-  toast('Équipier ajouté');
+  toast('Chauffeur ajouté');
   return true;
 }
 
 async function delCrew(sortieId, empId) {
   const { error } = await sb.from('affectations').delete().eq('sortie_id', sortieId).eq('employe_id', empId);
   if (error) { toast(frError(error.message)); return false; }
-  toast('Équipier retiré');
+  toast('Chauffeur retiré');
   return true;
 }
 

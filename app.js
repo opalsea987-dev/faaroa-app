@@ -24,7 +24,12 @@ const pad = (n) => String(n).padStart(2, '0');
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parse = (s) => new Date(`${s}T00:00:00`);
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const today = new Date(); today.setHours(0, 0, 0, 0);
+// Tout est affiché en heure de Tahiti, quelle que soit la timezone de l'appareil
+// (un téléphone réglé sur un autre fuseau décalait sinon les horaires de la journée).
+const TZ = 'Pacific/Tahiti';
+const isoOf = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const todayStr = isoOf(new Date());
+const today = parse(todayStr);
 const monday = addDays(today, -((today.getDay() + 6) % 7));
 const day = (n) => iso(addDays(today, n));
 const isTodayDate = (date) => date === iso(today);
@@ -52,7 +57,7 @@ const fmtLong = (s) => parse(s).toLocaleDateString('fr-FR', { weekday: 'long', d
 const fmtShort = (s) => parse(s).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 const fmtDay = (s) => parse(s).toLocaleDateString('fr-FR', { weekday: 'long' });
 const fmtNum = (s) => parse(s).getDate();
-const fmtTime = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
+const fmtTime = (t) => new Date(t).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
 const eur = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const leaveType = (t) => ({ conge: 'Congé', maladie: 'Maladie', sans_solde: 'Sans solde' }[t] || t);
@@ -78,7 +83,7 @@ function typeLabel(nom) {
 }
 const boatOf = (s) => get(S.bateaux, s.bateauId) || { nom: '—', capacite: 0 };
 const empOf = (id) => get(S.employes, id);
-const dateOf = (s) => iso(new Date(s.debut));
+const dateOf = (s) => isoOf(new Date(s.debut));
 const sortiesOf = (date) => S.sorties.filter((s) => dateOf(s) === date && s.statut !== 'annulee');
 const sortieOf = (date, batId) => sortiesOf(date).find((s) => s.bateauId === batId);
 const crewIds = (s) => s.equipe || [];
@@ -191,13 +196,13 @@ async function loadAll() {
   }));
 
   S.conges = (cg.data || []).map((c) => ({
-    id: c.id, employeId: c.employe_id, debut: iso(new Date(c.debut)), fin: iso(new Date(c.fin)),
+    id: c.id, employeId: c.employe_id, debut: isoOf(new Date(c.debut)), fin: isoOf(new Date(c.fin)),
     type: c.type, statut: c.statut,
   }));
 
   S.demandes = (dm.data || []).map((d) => ({
     id: d.id, nom: d.client_nom || 'Demande directe', typeNom: d.type_nom || 'Sortie',
-    date: d.session_debut ? iso(new Date(d.session_debut)) : null,
+    date: d.session_debut ? isoOf(new Date(d.session_debut)) : null,
     pax: d.pax || 1, montant: Number(d.montant_eur) || 0, statut: d.statut,
     age: d.cree_le ? ageLabel(new Date(d.cree_le)) : '',
   }));

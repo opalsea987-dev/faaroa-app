@@ -167,6 +167,92 @@ async function startInstall() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Notifications push                                                  */
+/* ------------------------------------------------------------------ */
+let pushOn = false;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+// La clé VAPID arrive en base64url, PushManager veut des octets.
+function b64ToU8(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+const pushUI = () => (!pushSupported() ? 'unsupported'
+  : isIOS() && !isStandalone() ? 'ios'
+  : Notification.permission === 'denied' ? 'denied'
+  : pushOn ? 'on' : 'off');
+
+async function refreshPushState() {
+  pushOn = false;
+  if (!pushSupported() || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && (await reg.pushManager.getSubscription());
+    pushOn = !!sub;
+  } catch (_) { pushOn = false; }
+}
+
+async function enablePush() {
+  if (!pushSupported()) { toast('Ce navigateur ne gère pas les notifications'); return; }
+  if (isIOS() && !isStandalone()) { toast('Sur iPhone : ajoutez d’abord l’app à l’écran d’accueil'); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Notifications refusées dans le navigateur'); await refreshPushState(); render(); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: b64ToU8(cfg.vapid),
+    });
+    const j = sub.toJSON();
+    const { error } = await sb.from('push_abonnements').upsert({
+      auth_id: S.session.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
+    }, { onConflict: 'endpoint' });
+    if (error) { toast(frError(error.message)); return; }
+    pushOn = true;
+    toast('Notifications activées sur cet appareil');
+    render();
+  } catch (_) { toast('Impossible d’activer les notifications'); }
+}
+
+async function disablePush() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && (await reg.pushManager.getSubscription());
+    if (sub) {
+      const ep = sub.endpoint;
+      await sub.unsubscribe();
+      await sb.from('push_abonnements').delete().eq('endpoint', ep);
+    }
+    pushOn = false;
+    toast('Notifications désactivées sur cet appareil');
+    render();
+  } catch (_) { toast('Impossible de désactiver les notifications'); }
+}
+
+function pushBlock() {
+  const ui = pushUI();
+  if (ui === 'unsupported') return '';
+  const txt = ui === 'ios'
+    ? 'Sur iPhone, il faut d’abord installer l’app : « Partager » → « Sur l’écran d’accueil », puis reviens ici.'
+    : ui === 'denied'
+      ? 'Les notifications sont bloquées pour Faaroa dans les réglages du navigateur.'
+      : ui === 'on'
+        ? 'Cet appareil reçoit une alerte à chaque nouvelle demande de réservation.'
+        : 'Reçois une alerte à chaque nouvelle demande, même quand l’app est fermée.';
+  return `<div class="card" style="margin-top:16px;padding:14px">
+    <div class="member-name">🔔 Notifications</div>
+    <div class="leave-dates" style="margin:4px 0 10px">${txt}</div>
+    ${ui === 'on'
+      ? '<button class="btn btn-ghost" style="width:100%" data-pushoff>Désactiver sur cet appareil</button>'
+      : ui === 'off'
+        ? '<button class="btn btn-primary" style="width:100%" data-pushon>Activer les notifications</button>'
+        : ''}
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ */
 /* Données                                                             */
 /* ------------------------------------------------------------------ */
 async function loadAll() {
@@ -266,8 +352,11 @@ async function boot() {
   S.role = prof?.role === 'gerante' ? 'gerante' : 'employe';
 
   await loadAll();
+  await refreshPushState();
   S.moi = prof?.employe_id || (S.employes[0] ? S.employes[0].id : null);
   if (S.role === 'employe') S.route = 'moi';
+  // Lien direct depuis une notification push : ./?tab=demandes
+  if (new URLSearchParams(location.search).get('tab') === 'demandes' && S.role === 'gerante') S.route = 'demandes';
 
   el('tabbar').hidden = false;
   el('logout').hidden = false;
@@ -562,6 +651,7 @@ function viewMoi() {
     ${isMonth ? myMonthBlock(me) : ''}
     <div class="card">${rows || `<div style="padding:14px;color:var(--muted)">Aucune sortie ${isMonth ? 'ce mois-ci' : 'cette semaine'}.</div>`}</div>
     ${mesConges ? `<p class="section-label">Mes congés</p><div class="card">${mesConges}</div>` : ''}
+    ${pushBlock()}
     ${S.role === 'employe' || !S.profil?.employe_id || S.moi === S.profil.employe_id
       ? '<button class="btn btn-primary" style="margin-top:16px;width:100%" data-newleave>Demander un congé</button>'
       : '<button class="btn btn-ghost" style="margin-top:16px;width:100%" data-moi>Revenir à mon planning</button>'}`;
@@ -791,8 +881,11 @@ document.addEventListener('click', async (ev) => {
     return;
   }
 
-  const elm = ev.target.closest('[data-route],[data-week],[data-month],[data-mode],[data-day],[data-sortie],[data-emp],[data-planmoi],[data-decide],[data-confirm],[data-demande],[data-valid],[data-refuseconge],[data-newleave],[data-moi],[data-close]');
+  const elm = ev.target.closest('[data-route],[data-week],[data-month],[data-mode],[data-day],[data-sortie],[data-emp],[data-planmoi],[data-decide],[data-confirm],[data-demande],[data-valid],[data-refuseconge],[data-newleave],[data-moi],[data-pushon],[data-pushoff],[data-close]');
   if (!elm) return;
+
+  if (elm.hasAttribute('data-pushon')) { await enablePush(); return; }
+  if (elm.hasAttribute('data-pushoff')) { await disablePush(); return; }
 
   if (elm.dataset.route) { S.route = elm.dataset.route; closeSheet(); render(); window.scrollTo({ top: 0 }); return; }
   if (elm.dataset.mode) { S.mode = elm.dataset.mode; lsSet('faaroa.mode', S.mode); render(); return; }

@@ -9,31 +9,31 @@ with base as (
 ), plan(jour, bat, typ, pax) as (
   values
     (0, 'Bateau 1', 'Raiatea · journée complète', 8),
-    (0, 'Bateau 2', 'Tahaa · journée complète',   6),
+    (0, 'Bateau 2', 'Tahaa',   6),
     (0, 'Bateau 3', 'Raiatea · demi-journée',     4),
-    (1, 'Bateau 1', 'Tahaa · journée complète',   7),
+    (1, 'Bateau 1', 'Tahaa',   7),
     (1, 'Bateau 2', 'Raiatea · journée complète', 10),
     (2, 'Bateau 1', 'Raiatea · journée complète', 9),
     (2, 'Bateau 2', 'Raiatea · journée complète', 5),
     (2, 'Bateau 3', 'Raiatea · demi-journée',     3),
     (3, 'Bateau 1', 'Raiatea · journée complète', 8),
-    (3, 'Bateau 2', 'Tahaa · journée complète',   6),
+    (3, 'Bateau 2', 'Tahaa',   6),
     (3, 'Bateau 3', 'Raiatea · demi-journée',     2),
-    (4, 'Bateau 1', 'Tahaa · journée complète',   7),
+    (4, 'Bateau 1', 'Tahaa',   7),
     (4, 'Bateau 2', 'Raiatea · journée complète', 9),
     (4, 'Bateau 3', 'Raiatea · demi-journée',     2),
     (5, 'Bateau 1', 'Raiatea · journée complète', 10),
     (5, 'Bateau 2', 'Raiatea · journée complète', 6),
     (7, 'Bateau 1', 'Raiatea · journée complète', 8),
-    (7, 'Bateau 2', 'Tahaa · journée complète',   6),
-    (8, 'Bateau 1', 'Tahaa · journée complète',   7),
+    (7, 'Bateau 2', 'Tahaa',   6),
+    (8, 'Bateau 1', 'Tahaa',   7),
     (8, 'Bateau 2', 'Raiatea · journée complète', 9),
     (8, 'Bateau 3', 'Raiatea · demi-journée',     4),
     (9, 'Bateau 1', 'Raiatea · journée complète', 10),
     (9, 'Bateau 2', 'Raiatea · demi-journée',     5),
     (10, 'Bateau 1', 'Raiatea · journée complète', 8),
-    (10, 'Bateau 2', 'Tahaa · journée complète',   7),
-    (11, 'Bateau 1', 'Tahaa · journée complète',   6),
+    (10, 'Bateau 2', 'Tahaa',   7),
+    (11, 'Bateau 1', 'Tahaa',   6),
     (11, 'Bateau 2', 'Raiatea · journée complète', 9)
 ), calc as (
   select p.*, ((b.lundi + p.jour)::timestamp + time '08:30') at time zone 'Pacific/Tahiti' as debut
@@ -101,7 +101,7 @@ where not exists (select 1 from public.demandes where billetweb_order_id = 'DEMO
 
 insert into public.demandes (billetweb_order_id, session_debut, type_nom, pax, montant_eur, client_nom, statut)
 select 'DEMO-2', ((b.lundi + 5)::timestamp + time '08:30') at time zone 'Pacific/Tahiti',
-       'Tahaa · journée complète', 4, 405.16, 'John M.', 'nouvelle'
+       'Tahaa', 4, 405.16, 'John M.', 'nouvelle'
 from (select date_trunc('week', current_date)::date as lundi) b
 where not exists (select 1 from public.demandes where billetweb_order_id = 'DEMO-2');
 

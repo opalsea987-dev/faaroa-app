@@ -64,6 +64,18 @@ const lsSet = (k, v) => { try { v === null ? localStorage.removeItem(k) : localS
 S.mode = lsGet('faaroa.mode') === 'month' ? 'month' : 'week';
 const get = (arr, id) => arr.find((x) => x.id === id);
 const typeOf = (s) => get(S.types, s.typeId) || { nom: 'Sortie', court: 'Sortie' };
+// Libellés courts à l'écran. La base peut garder le nom complet, on n'affiche
+// que l'essentiel sur un téléphone (Tahaa = toujours la journée complète).
+const TYPE_ALIASES = {
+  'tahaa': 'Tahaa',
+  'tahaa journée complète': 'Tahaa',
+  'tahaa · journée complète': 'Tahaa',
+  'tahaa - journée complète': 'Tahaa'
+};
+function typeLabel(nom) {
+  const cle = String(nom || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return TYPE_ALIASES[cle] || String(nom || '');
+}
 const boatOf = (s) => get(S.bateaux, s.bateauId) || { nom: '—', capacite: 0 };
 const empOf = (id) => get(S.employes, id);
 const dateOf = (s) => iso(new Date(s.debut));
@@ -266,7 +278,7 @@ function sortieCard(s) {
   return `
     <button class="sortie ${manque ? 'sortie--warn' : ''}" data-sortie="${s.id}">
       <span class="sortie-top">
-        <span class="sortie-title">${esc(t.nom)}</span>
+        <span class="sortie-title">${esc(typeLabel(t.nom))}</span>
         <span class="sortie-time">${fmtTime(s.debut)}–${fmtTime(s.fin)}</span>
       </span>
       <span class="sortie-meta">
@@ -428,7 +440,7 @@ function viewDemandes() {
     return `
       <article class="card demande ${d.statut !== 'nouvelle' ? 'demande--done' : ''}">
         <div class="demande-top"><span class="demande-name">${esc(d.nom)}</span><span class="demande-age">${esc(d.age)}</span></div>
-        <div class="demande-line">${esc(d.typeNom)}${d.date ? ` · ${fmtShort(d.date)}` : ''}</div>
+        <div class="demande-line">${esc(typeLabel(d.typeNom))}${d.date ? ` · ${fmtShort(d.date)}` : ''}</div>
         <div class="demande-meta"><span>${d.pax} personne${d.pax > 1 ? 's' : ''}</span>${d.montant ? `<span class="demande-price">${eur.format(d.montant)}</span>` : ''}</div>
         ${d.statut === 'nouvelle' ? `
           <div class="dispo ${ok ? '' : 'dispo--ko'}">
@@ -486,7 +498,7 @@ function shiftRow(s, me) {
   return `<div class="shift">
     <div class="shift-date">${fmtShort(dateOf(s))}</div>
     <div class="shift-main">
-      <div class="shift-title">${esc(t.nom)} · ${fmtTime(s.debut)}–${fmtTime(s.fin)}</div>
+      <div class="shift-title">${esc(typeLabel(t.nom))} · ${fmtTime(s.debut)}–${fmtTime(s.fin)}</div>
       <div class="shift-sub">${esc(b.nom)}${mates.length ? ` · avec ${mates.map((m) => esc(m.nom)).join(', ')}` : ''}</div>
     </div>
   </div>`;
@@ -583,7 +595,7 @@ function openSortie(id) {
   }).join('');
 
   openSheet(`
-    <h2>${esc(t.nom)}</h2>
+    <h2>${esc(typeLabel(t.nom))}</h2>
     <p class="sub">${fmtLong(dateOf(s))} · ${fmtTime(s.debut)}–${fmtTime(s.fin)} · ${esc(b.nom)} · ${s.pax}/${b.capacite} passagers</p>
     ${missing(s) ? `<div class="dispo dispo--ko">Il manque ${missing(s)} chauffeur${missing(s) > 1 ? 's' : ''} pour partir</div>` : ''}
     <p class="section-label">Chauffeurs (${crewIds(s).length})</p>
@@ -630,7 +642,7 @@ function openMembre(id) {
     return `<div class="shift">
       <div class="shift-date">${fmtShort(dateOf(s))}</div>
       <div class="shift-main">
-        <div class="shift-title">${esc(t.nom)} · ${fmtTime(s.debut)}–${fmtTime(s.fin)}</div>
+        <div class="shift-title">${esc(typeLabel(t.nom))} · ${fmtTime(s.debut)}–${fmtTime(s.fin)}</div>
         <div class="shift-sub">${esc(b.nom)}${mates.length ? ` · avec ${mates.join(', ')}` : ''}${s.pax ? ` · ${s.pax} pax` : ''}</div>
       </div>
     </div>`;

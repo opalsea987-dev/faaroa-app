@@ -346,5 +346,5 @@ insert into public.employes (nom, roles) values
 
 insert into public.types_sortie (nom, duree_min, heure_depart, equipage_min) values
   ('Raiatea · journée complète', 510, '08:30', 2),
-  ('Tahaa · journée complète',   510, '08:30', 2),
+  ('Tahaa',                      510, '08:30', 2),
   ('Raiatea · demi-journée',     270, '08:30', 2);

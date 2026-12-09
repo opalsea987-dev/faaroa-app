@@ -177,7 +177,7 @@ async function loadAll() {
     sb.from('sorties').select('id,type_id,debut,fin,bateau_id,pax,statut').order('debut'),
     sb.from('affectations').select('id,sortie_id,employe_id,role,actif').eq('actif', true),
     sb.from('conges').select('id,employe_id,debut,fin,type,statut').order('debut'),
-    sb.from('demandes').select('id,billetweb_order_id,session_debut,type_nom,pax,montant_eur,client_nom,statut,cree_le').order('cree_le', { ascending: false }),
+    sb.from('demandes').select('id,billetweb_order_id,session_debut,type_nom,pax,montant_eur,client_nom,statut,reponse_message,decidee_le,cree_le').order('cree_le', { ascending: false }),
   ]);
   const err = [b, e, t, so, af, cg, dm].map((r) => r.error).find(Boolean);
   if (err) throw err;
@@ -204,6 +204,7 @@ async function loadAll() {
     id: d.id, nom: d.client_nom || 'Demande directe', typeNom: d.type_nom || 'Sortie',
     date: d.session_debut ? isoOf(new Date(d.session_debut)) : null,
     pax: d.pax || 1, montant: Number(d.montant_eur) || 0, statut: d.statut,
+    reponse: d.reponse_message || '', decideeLe: d.decidee_le || null,
     age: d.cree_le ? ageLabel(new Date(d.cree_le)) : '',
   }));
 }
@@ -452,10 +453,12 @@ function viewDemandes() {
             ${ok ? `✓ ${esc(libres[0].nom)} libre · ${dispo.length} chauffeurs disponibles` : '✗ Pas assez de bateau ou de chauffeurs — à arbitrer'}
           </div>
           <div class="actions">
-            <button class="btn btn-primary" data-accept="${d.id}">Accepter</button>
-            <button class="btn btn-danger" data-refuse="${d.id}">Refuser</button>
+            <button class="btn btn-primary" data-decide="${d.id}:acceptee">Accepter</button>
+            <button class="btn btn-danger" data-decide="${d.id}:refusee">Refuser</button>
           </div>`
-        : `<div class="dispo">${d.statut === 'acceptee' ? 'Acceptée — lien de paiement envoyé' : 'Refusée'}</div>`}
+        : `<div class="dispo">${d.statut === 'acceptee' ? 'Acceptée — lien de paiement en cours d’envoi'
+            : d.statut === 'payee' ? 'Payée' : d.statut === 'expiree' ? 'Expirée' : 'Refusée'}</div>
+           ${d.reponse ? `<div class="demande-msg">« ${esc(d.reponse)} »</div>` : ''}`}
       </article>`;
   };
   return `
@@ -630,6 +633,24 @@ function openDay(date) {
   `);
 }
 
+/* Décision sur une demande : message optionnel pour le client. */
+function openDecision(id, statut) {
+  const d = get(S.demandes, id);
+  if (!d) return;
+  const accept = statut === 'acceptee';
+  openSheet(`
+    <h2>${accept ? 'Accepter' : 'Refuser'} la demande</h2>
+    <p class="sub">${esc(d.nom)}${d.date ? ` · ${fmtShort(d.date)}` : ''} · ${d.pax} personne${d.pax > 1 ? 's' : ''}</p>
+    <label class="field"><span>Message au client (optionnel)</span>
+      <textarea id="dec-msg" rows="3" placeholder="${accept ? 'Précisions sur la sortie, point de rendez-vous…' : 'Motif du refus, autre date possible…'}">${esc(d.reponse)}</textarea>
+    </label>
+    <button class="btn ${accept ? 'btn-primary' : 'btn-danger'}" style="width:100%" data-confirm="${d.id}:${statut}">
+      ${accept ? 'Confirmer l’acceptation' : 'Confirmer le refus'}
+    </button>
+    <button class="btn btn-ghost" style="width:100%;margin-top:8px" data-close>Annuler</button>
+  `);
+}
+
 /* Planning d'un employé, ouvert depuis l'onglet Équipe. */
 function openMembre(id) {
   const me = empOf(id);
@@ -753,15 +774,20 @@ document.addEventListener('click', async (ev) => {
   if (elm.hasAttribute('data-close')) { closeSheet(); return; }
   if (elm.hasAttribute('data-moi')) { S.moi = S.profil?.employe_id || S.moi; render(); window.scrollTo({ top: 0 }); return; }
 
-  if (elm.dataset.accept) {
-    const { error } = await sb.from('demandes').update({ statut: 'acceptee' }).eq('id', elm.dataset.accept);
-    if (error) { toast(frError(error.message)); return; }
-    toast('Acceptée · Billetweb envoie le lien de paiement'); await refresh(); return;
+  if (elm.dataset.decide) {
+    const [id, statut] = elm.dataset.decide.split(':');
+    openDecision(id, statut); return;
   }
-  if (elm.dataset.refuse) {
-    const { error } = await sb.from('demandes').update({ statut: 'refusee' }).eq('id', elm.dataset.refuse);
+  if (elm.dataset.confirm) {
+    const [id, statut] = elm.dataset.confirm.split(':');
+    const msg = (el('dec-msg')?.value || '').trim();
+    const { error } = await sb.from('demandes').update({
+      statut, reponse_message: msg || null, decidee_le: new Date().toISOString(), notifiee_le: null,
+    }).eq('id', id);
     if (error) { toast(frError(error.message)); return; }
-    toast('Demande refusée'); await refresh(); return;
+    closeSheet();
+    toast(statut === 'acceptee' ? 'Acceptation enregistrée · le lien de paiement suivra' : 'Refus enregistré');
+    await refresh(); return;
   }
   if (elm.dataset.valid) {
     const { error } = await sb.from('conges').update({ statut: 'valide', decide_le: new Date().toISOString() }).eq('id', elm.dataset.valid);

@@ -675,9 +675,9 @@ function openDecision(id, statut) {
   openSheet(`
     <h2>${accept ? 'Accepter' : 'Refuser'} la demande</h2>
     <p class="sub">${esc(d.nom)}${d.date ? ` · ${fmtShort(d.date)}` : ''} · ${d.pax} personne${d.pax > 1 ? 's' : ''}</p>
-    <label class="field"><span>Message au client (optionnel)</span>
-      <textarea id="dec-msg" rows="3" placeholder="${accept ? 'Précisions sur la sortie, point de rendez-vous…' : 'Motif du refus, autre date possible…'}">${esc(d.reponse)}</textarea>
-    </label>
+    ${accept ? '' : `<label class="field"><span>Message au client (optionnel)</span>
+      <textarea id="dec-msg" rows="3" placeholder="Motif du refus, autre date possible…">${esc(d.reponse)}</textarea>
+    </label>`}
     <button class="btn ${accept ? 'btn-primary' : 'btn-danger'}" style="width:100%" data-confirm="${d.id}:${statut}">
       ${accept ? 'Confirmer l’acceptation' : 'Confirmer le refus'}
     </button>

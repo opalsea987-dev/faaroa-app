@@ -556,7 +556,8 @@ function viewDemandes() {
     <h1 class="page-title">Demandes</h1>
     <p class="page-sub">${nouvelles.length} en attente · site et agenda</p>
     ${nouvelles.map(card).join('') || '<div class="card" style="padding:18px">Aucune demande en attente.</div>'}
-    ${traitees.length ? `<p class="section-label">Traitées</p>${traitees.map(card).join('')}` : ''}`;
+    ${traitees.length ? `<p class="section-label">Traitées</p>${traitees.map(card).join('')}` : ''}
+    ${pushBlock()}`;
 }
 
 function viewEquipe() {

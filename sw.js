@@ -2,7 +2,7 @@
    Les données viennent de Supabase : on ne les met JAMAIS en cache.
    Rôle : démarrage rapide + app utilisable avec un réseau qui saute. */
 
-const VERSION = 'faaroa-v12';
+const VERSION = 'faaroa-v13';
 const SHELL = [
   './',
   './index.html',
@@ -57,10 +57,18 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL((event.notification.data && event.notification.data.url) || './', self.location.origin).href;
+  // ⚠️ Base = le scope du service worker (…/faaroa-app/), jamais self.location.origin :
+  // une URL relative résolue sur l'origine (…github.io/) tombait sur la racine du site
+  // → 404. On accepte les deux formes : './?tab=x' ou une URL absolue.
+  const scope = self.registration.scope;
+  const cible = (event.notification.data && event.notification.data.url) || './';
+  const target = new URL(cible, scope).href;
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const same = wins.find((c) => new URL(c.url).origin === self.location.origin);
+    // On privilégie une fenêtre de l'app ; sinon on réutilise n'importe quelle
+    // fenêtre du même site (elle sera simplement redirigée vers l'app).
+    const same = wins.find((c) => c.url.startsWith(scope))
+      || wins.find((c) => new URL(c.url).origin === self.location.origin);
     if (same) {
       await same.focus();
       try { if (same.navigate) await same.navigate(target); } catch (_) {}

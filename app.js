@@ -90,7 +90,11 @@ const crewIds = (s) => s.equipe || [];
 const isLeave = (empId, date) => S.conges.some((c) => c.employeId === empId && c.statut === 'valide' && date >= c.debut && date <= c.fin);
 const isBusy = (empId, date, exceptId) => sortiesOf(date).some((s) => s.id !== exceptId && crewIds(s).includes(empId));
 const availableOn = (date, exceptId) => S.employes.filter((e) => !isLeave(e.id, date) && !isBusy(e.id, date, exceptId));
-const missing = (s) => Math.max(0, 2 - crewIds(s).length);
+const missing = (s) => {
+  const t = typeOf(s);
+  const min = Number(t && t.equipage_min) || 2;
+  return Math.max(0, min - crewIds(s).length);
+};
 
 function avatar(e, extra = '') {
   if (!e) return '';
@@ -380,7 +384,7 @@ function sortieCard(s) {
       </span>
       <span class="sortie-meta">
         <span class="crew">${crewIds(s).map((id) => avatar(empOf(id))).join('')}</span>
-        ${manque ? `<span class="crew-empty">${manque} chauffeur manquant</span>` : ''}
+        ${manque ? `<span class="crew-empty">${manque} chauffeur${manque > 1 ? 's' : ''} manquant${manque > 1 ? 's' : ''}</span>` : ''}
         <span class="pax">${pax}</span>
       </span>
     </button>`;

@@ -90,11 +90,6 @@ const crewIds = (s) => s.equipe || [];
 const isLeave = (empId, date) => S.conges.some((c) => c.employeId === empId && c.statut === 'valide' && date >= c.debut && date <= c.fin);
 const isBusy = (empId, date, exceptId) => sortiesOf(date).some((s) => s.id !== exceptId && crewIds(s).includes(empId));
 const availableOn = (date, exceptId) => S.employes.filter((e) => !isLeave(e.id, date) && !isBusy(e.id, date, exceptId));
-const missing = (s) => {
-  const t = typeOf(s);
-  const min = Number(t && t.equipage_min) || 2;
-  return Math.max(0, min - crewIds(s).length);
-};
 
 function avatar(e, extra = '') {
   if (!e) return '';
@@ -374,17 +369,16 @@ el('logout').addEventListener('click', async () => { await sb.auth.signOut(); lo
 /* Composants                                                          */
 /* ------------------------------------------------------------------ */
 function sortieCard(s) {
-  const t = typeOf(s); const b = boatOf(s); const manque = missing(s);
+  const t = typeOf(s); const b = boatOf(s);
   const pax = b.capacite ? `${s.pax}/${b.capacite}` : `${s.pax} pax`;
   return `
-    <button class="sortie ${manque ? 'sortie--warn' : ''}" data-sortie="${s.id}">
+    <button class="sortie" data-sortie="${s.id}">
       <span class="sortie-top">
         <span class="sortie-title">${esc(typeLabel(t.nom))}</span>
         <span class="sortie-time">${fmtTime(s.debut)}–${fmtTime(s.fin)}</span>
       </span>
       <span class="sortie-meta">
         <span class="crew">${crewIds(s).map((id) => avatar(empOf(id))).join('')}</span>
-        ${manque ? `<span class="crew-empty">${manque} chauffeur${manque > 1 ? 's' : ''} manquant${manque > 1 ? 's' : ''}</span>` : ''}
         <span class="pax">${pax}</span>
       </span>
     </button>`;
@@ -419,12 +413,10 @@ function dayCard(date) {
 function viewToday() {
   const t = day(0);
   const list = sortiesOf(t);
-  const manques = list.filter((s) => missing(s)).length;
   const demain = sortiesOf(day(1)).length;
   return `
     <h1 class="page-title">${fmtLong(t)}</h1>
-    <p class="page-sub">${list.length} sortie${list.length > 1 ? 's' : ''} · ${list.reduce((n, s) => n + s.pax, 0)} passagers
-      ${manques ? ` · <strong style="color:var(--alert)">${manques} à compléter</strong>` : ''}</p>
+    <p class="page-sub">${list.length} sortie${list.length > 1 ? 's' : ''} · ${list.reduce((n, s) => n + s.pax, 0)} passagers</p>
     ${installBanner()}
     ${list.length ? list.map(sortieCard).join('') : '<div class="card" style="padding:18px">Aucune sortie aujourd’hui.</div>'}
     <p class="section-label">Demain</p>
@@ -472,16 +464,15 @@ function cellShell(date, inMonth, extra = '') {
   return { cls, attr: `class="${cls}" data-day="${date}"` };
 }
 
-/* Gérante : 3 traits = les 3 bateaux, teal = sortie, corail = chauffeurs manquants. */
+/* Gérante : 3 traits = les 3 bateaux, teal = sortie. */
 function monthCellGerante(date, inMonth) {
   const list = sortiesOf(date);
   const pax = list.reduce((n, s) => n + s.pax, 0);
-  const warn = list.some((s) => missing(s));
   const pips = S.bateaux.map((b) => {
     const s = sortieOf(date, b.id);
-    return `<i class="pip ${s ? (missing(s) ? 'is-warn' : 'is-on') : ''}"></i>`;
+    return `<i class="pip ${s ? 'is-on' : ''}"></i>`;
   }).join('');
-  const { attr } = cellShell(date, inMonth, warn ? 'is-warn' : list.length ? 'has-sortie' : 'is-empty');
+  const { attr } = cellShell(date, inMonth, list.length ? 'has-sortie' : 'is-empty');
   return `<button ${attr} aria-label="${fmtLong(date)}">
     <span class="mnum">${parse(date).getDate()}</span>
     <span class="mpips">${pips}</span>
@@ -506,7 +497,6 @@ function monthGridGerante() {
       <div class="legend">
         <span><i class="pip is-on"></i>sortie</span>
         <span><i class="pip"></i>libre</span>
-        <span><i class="pip is-warn"></i>à compléter</span>
         <span class="legend-pax">chiffre = passagers</span>
       </div>
     </section>`;
@@ -545,7 +535,7 @@ function viewDemandes() {
         <div class="demande-meta"><span>${d.pax} personne${d.pax > 1 ? 's' : ''}</span>${d.montant ? `<span class="demande-price">${eur.format(d.montant)}</span>` : ''}</div>
         ${d.statut === 'nouvelle' ? `
           <div class="dispo ${ok ? '' : 'dispo--ko'}">
-            ${ok ? `✓ ${esc(libres[0].nom)} libre · ${dispo.length} chauffeurs disponibles` : '✗ Pas assez de bateau ou de chauffeurs — à arbitrer'}
+            ${ok ? `✓ ${esc(libres[0].nom)} libre · ${dispo.length} équipiers disponibles` : '✗ Pas assez de bateau ou d’équipiers — à arbitrer'}
           </div>
           <div class="actions">
             <button class="btn btn-primary" data-decide="${d.id}:acceptee">Accepter</button>
@@ -687,7 +677,7 @@ function openSortie(id) {
       ? `<button class="person person-in" data-del="${e.id}">${avatar(e)}
           <span>${esc(e.nom)}<br><small style="color:var(--muted)">${(e.roles || [])[0] || ''}</small></span>
           <span class="person-why">retirer</span></button>`
-      : `<div class="person person-in">${avatar(e)}<span>${esc(e.nom)}</span></div>`;
+      : `<div class="person person-in">${avatar(e)}<span>${esc(e.nom)}<br><small style="color:var(--muted)">${(e.roles || [])[0] || ''}</small></span></div>`;
   }).join('');
 
   const add = dispo.map((e) => `<button class="person" data-add="${e.id}">${avatar(e)}
@@ -702,13 +692,12 @@ function openSortie(id) {
   openSheet(`
     <h2>${esc(typeLabel(t.nom))}</h2>
     <p class="sub">${fmtLong(dateOf(s))} · ${fmtTime(s.debut)}–${fmtTime(s.fin)} · ${esc(b.nom)} · ${s.pax}/${b.capacite} passagers</p>
-    ${missing(s) ? `<div class="dispo dispo--ko">Il manque ${missing(s)} chauffeur${missing(s) > 1 ? 's' : ''} pour partir</div>` : ''}
-    <p class="section-label">Chauffeurs (${crewIds(s).length})</p>
+    <p class="section-label">Équipage (${crewIds(s).length})</p>
     <div class="people">${crew || '<div style="color:var(--muted);font-size:14px">Personne pour l’instant</div>'}</div>
     ${peutEditer ? `<p class="section-label">Ajouter</p>
       <div class="people">${add || '<div style="color:var(--muted);font-size:14px">Personne de disponible</div>'}</div>
       ${blocked ? `<p class="section-label">Indisponibles</p><div class="people">${blocked}</div>` : ''}`
-    : '<p class="section-label">Lecture seule</p><div style="color:var(--muted);font-size:14px">Seule la gérante modifie les chauffeurs.</div>'}
+    : '<p class="section-label">Lecture seule</p><div style="color:var(--muted);font-size:14px">Seule la gérante modifie l’équipage.</div>'}
     <button class="btn btn-ghost" style="width:100%;margin-top:16px" data-close>Fermer</button>
   `);
 }
@@ -812,7 +801,7 @@ function openMembre(id) {
 
   openSheet(`
     <h2>${esc(me.nom)}</h2>
-    <p class="sub">${(me.roles || []).join(' · ') || 'Chauffeur'} · ${list.length} sortie${list.length > 1 ? 's' : ''} sur 3 semaines</p>
+    <p class="sub">${(me.roles || []).join(' · ') || 'Équipier'} · ${list.length} sortie${list.length > 1 ? 's' : ''} sur 3 semaines</p>
     ${list.length
       ? `<p class="section-label">Prochaines sorties</p><div class="card">${rows}</div>`
       : '<div class="dispo">Aucune sortie sur les 3 prochaines semaines.</div>'}
@@ -853,14 +842,14 @@ async function addCrew(sortieId, empId) {
     role: (e && e.roles && e.roles[0]) || 'chauffeur',
   });
   if (error) { toast(frError(error.message)); return false; }
-  toast('Chauffeur ajouté');
+  toast('Équipier ajouté');
   return true;
 }
 
 async function delCrew(sortieId, empId) {
   const { error } = await sb.from('affectations').delete().eq('sortie_id', sortieId).eq('employe_id', empId);
   if (error) { toast(frError(error.message)); return false; }
-  toast('Chauffeur retiré');
+  toast('Équipier retiré');
   return true;
 }
 
